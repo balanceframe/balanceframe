@@ -167,7 +167,7 @@ describe('Reports page', () => {
     expect(wrapper.find('[data-testid="error"]').text()).toContain('STORE_UNAVAILABLE');
   });
 
-  it('generates the selected report using the edited month range', async () => {
+  it.each([0, 2])('renders the generated scope and %i transactions', async (count) => {
     mockFetch.mockImplementation((url: string) => {
       if (url === '/api/reports/history') return Promise.resolve(okEnvelope(historyResult));
       if (url === '/api/reports/views') return Promise.resolve(okEnvelope(viewsResult));
@@ -176,8 +176,9 @@ describe('Reports page', () => {
           reportId: 'generated-report',
           reportType: 'spending',
           label: 'January through February',
-          transactionCount: 2,
-          totalAmount: { minorUnits: '2500', currency: 'USD' },
+          scope: { monthRange: '2026-01:2026-02', includePending: true },
+          transactionCount: count,
+          totalAmount: { minorUnits: count === 0 ? '0' : '2500', currency: 'USD' },
           generatedAt: '2026-03-01T00:00:00Z',
           tags: ['household'],
         }),
@@ -185,11 +186,16 @@ describe('Reports page', () => {
     });
     const wrapper = shallowMount(ReportsPage, { global: { stubs } });
     await flushPromises();
-    await wrapper.findAll('button').find((button) => button.text() === 'Spending')!.trigger('click');
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Spending')!
+      .trigger('click');
     const generate = wrapper.findAll('button').find((button) => button.text() === 'Generate')!;
     await generate.trigger('click');
     expect(mockFetch).not.toHaveBeenCalledWith('/api/reports/generate', expect.anything());
-    await wrapper.get('input[placeholder="YYYY-MM or YYYY-MM:YYYY-MM"]').setValue('2026-01:2026-02');
+    await wrapper
+      .get('input[placeholder="YYYY-MM or YYYY-MM:YYYY-MM"]')
+      .setValue('2026-01:2026-02');
     await generate.trigger('click');
     await flushPromises();
     expect(mockFetch).toHaveBeenCalledWith('/api/reports/generate', {
@@ -198,6 +204,12 @@ describe('Reports page', () => {
     expect(wrapper.get('[data-testid="report-id"]').text()).toBe('Report ID: generated-report');
     expect(wrapper.text()).toContain('January through February');
     expect(wrapper.text()).toContain('household');
+    expect(wrapper.text()).toContain(`Transactions: ${count}`);
+    expect(wrapper.text()).toContain('Period: 2026-01:2026-02');
+    expect(wrapper.text()).toContain('Pending transactions: Included');
+    await wrapper.get('input[placeholder="YYYY-MM or YYYY-MM:YYYY-MM"]').setValue('2026-04');
+    expect(wrapper.text()).toContain('Period: 2026-01:2026-02');
+    expect(wrapper.text()).not.toContain('Period: 2026-04');
   });
 
   it.each(['api', 'network'])('shows %s generation failures without a report result', async (failure) => {

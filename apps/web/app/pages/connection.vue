@@ -51,6 +51,8 @@
             v-model="selectedBudgetId"
             type="radio"
             name="budget"
+            :disabled="saving"
+            @change="connected = false"
             :value="budget.id || budget.groupId"
           />
           <span>
