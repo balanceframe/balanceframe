@@ -4,7 +4,7 @@
     <div class="flex items-center justify-between mb-6">
       <div class="flex items-center gap-3">
         <h1 class="text-xl font-bold text-gray-900 dark:text-white">{{ title }}</h1>
-        <FreshnessBanner v-if="freshness" :freshness="freshness" />
+        <FreshnessBanner v-if="freshness && !loading && !error" :freshness="freshness" />
       </div>
       <div class="flex items-center gap-2">
         <SavedViewPicker

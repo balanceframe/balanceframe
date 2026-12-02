@@ -60,10 +60,14 @@
               Label: {{ reportResult.label }}
             </p>
             <p
-              v-if="reportResult.transactionCount"
+              v-if="typeof reportResult.transactionCount === 'number'"
               class="text-sm mt-1 text-gray-600 dark:text-gray-400"
             >
               Transactions: {{ reportResult.transactionCount }}
+            </p>
+            <p v-if="reportResult.scope" class="text-sm mt-1 text-gray-600 dark:text-gray-400">
+              Period: {{ reportResult.scope.monthRange }} · Pending transactions:
+              {{ reportResult.scope.includePending ? 'Included' : 'Excluded' }}
             </p>
             <SemanticAmount
               v-if="reportResult.totalAmount"
@@ -137,6 +141,7 @@ interface ReportGenerationResult {
   reportId: string;
   reportType: string;
   label: string;
+  scope: { monthRange: string; includePending: boolean };
   transactionCount: number;
   totalAmount: Amount;
   generatedAt: string;
