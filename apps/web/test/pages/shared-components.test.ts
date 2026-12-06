@@ -580,6 +580,30 @@ describe('AnalysisPage', () => {
     expect(wrapper.text()).toContain('Data current');
   });
 
+  it('hides prior freshness during a refresh or after a failed refresh', async () => {
+    const wrapper = mountPage({
+      freshness: { isStale: false, lastSync: '2026-07-01T10:00:00Z', label: 'current' },
+    });
+    expect(wrapper.get('[data-testid="freshness-banner"]').text()).toBe('Data current');
+
+    await wrapper.setProps({ loading: true });
+    expect(wrapper.find('[data-testid="freshness-banner"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('Loading...');
+
+    await wrapper.setProps({
+      loading: false,
+      error: { code: 'NETWORK_ERROR', message: 'Timeout', retryable: true },
+    });
+    expect(wrapper.find('[data-testid="freshness-banner"]').exists()).toBe(false);
+    expect(wrapper.get('button[aria-label="Retry loading"]').exists()).toBe(true);
+
+    await wrapper.setProps({
+      error: null,
+      freshness: { isStale: true, lastSync: '2026-07-01T10:00:00Z', label: 'stale' },
+    });
+    expect(wrapper.get('[data-testid="freshness-banner"]').text()).toBe('Stale data');
+  });
+
   it('shows stale freshness banner', () => {
     const wrapper = mountPage({
       freshness: { isStale: true, lastSync: '2026-01-01T00:00:00Z', label: 'stale' },

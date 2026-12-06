@@ -60,6 +60,54 @@ describe('connection human confirmation', () => {
     } finally { wrapper.unmount(); }
   });
 
+  it('keeps the submitted selection fixed while saving and clears success for an unsaved selection', async () => {
+    const wrapper = mount(Connection, { global });
+    try {
+      authentication.mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'success' }) });
+      api.mockResolvedValueOnce({
+        status: 'ok',
+        result: {
+          budgets: [
+            {
+              id: 'personal-budget',
+              groupId: 'personal-group',
+              name: 'Personal',
+              encrypted: false,
+            },
+            { id: 'shared-budget', groupId: 'shared-group', name: 'Shared', encrypted: false },
+          ],
+        },
+      });
+      await wrapper.get('input[type="password"]').setValue('fixture-password');
+      await wrapper.get('button').trigger('click');
+      await flushPromises();
+      const radios = wrapper.findAll('input[type="radio"]');
+      await radios[0]!.setValue(true);
+      const pending = Promise.withResolvers<unknown>();
+      api.mockReturnValueOnce(pending.promise);
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Save connection')!
+        .trigger('click');
+      expect(api).toHaveBeenLastCalledWith('/api/connection', {
+        method: 'POST',
+        body: { budgetId: 'personal-budget' },
+      });
+      expect(radios.every((radio) => (radio.element as HTMLInputElement).disabled)).toBe(true);
+      pending.resolve({ status: 'ok', result: { connected: true } });
+      await flushPromises();
+      expect(wrapper.text()).toContain('Connection saved');
+      expect((radios[1]!.element as HTMLInputElement).disabled).toBe(false);
+      await radios[1]!.setValue(true);
+      expect((radios[1]!.element as HTMLInputElement).checked).toBe(true);
+      expect(wrapper.text()).not.toContain('Connection saved');
+      await flushPromises();
+      expect(api).toHaveBeenCalledTimes(2);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it('loads budgets under fresh proof and saves only the explicitly selected budget', async () => {
     const wrapper = mount(Connection, { global });
     try {
