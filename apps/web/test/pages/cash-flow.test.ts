@@ -79,6 +79,8 @@ describe('Cash Flow application response contract', () => {
       '0.00 USD',
       '−1.00 USD',
       '92233720368547758.07 USD',
+      '1',
+      '0',
     ]);
     expect(mockFetch).toHaveBeenCalledWith('/api/cash-flow/project', { query: { months: '3' } });
     expect(wrapper.text()).not.toContain('Warning');
@@ -139,9 +141,60 @@ describe('Cash Flow application response contract', () => {
         .get('table')
         .findAll('tbody td')
         .map((cell) => cell.text()),
-    ).toEqual(['2026-07', 'Unknown', 'Unknown', 'Unknown', 'Unknown']);
+    ).toEqual(['2026-07', 'Unknown', 'Unknown', 'Unknown', 'Unknown', '1', '0']);
     wrapper.unmount();
   });
+
+  it.each([
+    { income: 2, expenses: 3, expected: ['2', '3'] },
+    { income: 0, expenses: 0, expected: ['0', '0'] },
+    { income: null, expenses: null, expected: ['Unknown', 'Unknown'] },
+    { income: undefined, expenses: undefined, expected: ['Unknown', 'Unknown'] },
+    { income: 0, expenses: null, expected: ['0', 'Unknown'] },
+    { income: undefined, expenses: 0, expected: ['Unknown', '0'] },
+  ])(
+    'renders schedule counts truthfully: $income income, $expenses expenses',
+    async ({ income, expenses, expected }) => {
+      const projection = { ...result.monthlyProjections[0] };
+      const {
+        scheduledIncomeCount: _income,
+        scheduledExpenseCount: _expenses,
+        ...withoutCounts
+      } = projection;
+      const wrapper = await project({
+        ...result,
+        monthlyProjections: [
+          {
+            ...withoutCounts,
+            ...(income === undefined ? {} : { scheduledIncomeCount: income }),
+            ...(expenses === undefined ? {} : { scheduledExpenseCount: expenses }),
+          },
+        ],
+      });
+      expect(
+        wrapper
+          .get('table')
+          .findAll('thead th')
+          .map((cell) => cell.text()),
+      ).toEqual([
+        'Month',
+        'Income',
+        'Expenses',
+        'Net',
+        'Ending',
+        'Scheduled income count',
+        'Scheduled expense count',
+      ]);
+      expect(
+        wrapper
+          .get('table')
+          .findAll('tbody td')
+          .slice(-2)
+          .map((cell) => cell.text()),
+      ).toEqual(expected);
+      wrapper.unmount();
+    },
+  );
 
   it('treats a missing successful result as a projection failure', async () => {
     const wrapper = await project(null);
