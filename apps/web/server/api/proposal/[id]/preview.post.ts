@@ -88,12 +88,22 @@ export default defineEventHandler(async (event) => {
     if (
       current.space.id !== selected.space.id ||
       current.space.budgetId !== selected.space.budgetId ||
-      current.auth.actorId !== selected.auth.actorId
+      current.auth.actorId !== selected.auth.actorId ||
+      current.membership.id !== selected.membership.id ||
+      current.auth.method !== selected.auth.method ||
+      ((current.auth.method === 'session' || current.auth.method === 'human-session') &&
+        (selected.auth.method === 'api-key' ||
+          current.auth.sessionId !== selected.auth.sessionId)) ||
+      (current.auth.method === 'api-key' &&
+        (selected.auth.method !== 'api-key' ||
+          current.auth.credentialId !== selected.auth.credentialId ||
+          current.auth.credentialOwnerId !== selected.auth.credentialOwnerId ||
+          current.auth.principalType !== selected.auth.principalType))
     ) {
       setResponseStatus(event, 409);
       return errorEnvelope(
         'PREVIEW_WITHHELD',
-        'The selected space changed; private preview withheld.',
+        'The selected space or request identity changed; private preview withheld.',
         null,
         false,
         requestId,
