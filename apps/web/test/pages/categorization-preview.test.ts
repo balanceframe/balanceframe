@@ -190,6 +190,25 @@ describe('synchronization-capable categorization preview', () => {
     expect(wrapper.text()).not.toContain('private server detail');
     expect(wrapper.get('[role="alert"]').text()).toContain('Preview unavailable');
   });
+  it.each([
+    { status: 'eligible_on_captured_inputs', requiredApprovers: null },
+    { status: 'eligible_on_captured_inputs', requiredApprovers: 0 },
+    { status: 'approval_required', requiredApprovers: null },
+    { status: 'approval_required', requiredApprovers: 0 },
+  ])('withholds $status with inconsistent quorum $requiredApprovers', async (quorum) => {
+    const fetcher = vi.fn().mockResolvedValueOnce(response(report));
+    vi.stubGlobal('fetch', fetcher);
+    const wrapper = page();
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Eligible on captured inputs');
+
+    fetcher.mockResolvedValueOnce(response({ ...report, ...quorum }));
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[role="status"]').exists()).toBe(false);
+    expect(wrapper.get('[role="alert"]').text()).toContain('Preview unavailable');
+  });
   it('presents blocked and pending-human results without enabling execution', async () => {
     const fetcher = vi
       .fn()

@@ -83,6 +83,12 @@ const reportSchema = z
     'Preview status and plan disagree',
   )
   .refine(
+    (report) =>
+      report.status === 'blocked' ||
+      (report.requiredApprovers !== null && report.requiredApprovers > 0),
+    'Assessed previews require a known positive approval quorum',
+  )
+  .refine(
     (report) => Date.parse(report.source.completedAt) >= Date.parse(report.source.startedAt),
     'Invalid observation interval',
   );
