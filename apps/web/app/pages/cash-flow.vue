@@ -48,6 +48,8 @@ const flowColumns = [
   { key: 'projectedExpenses', label: 'Expenses', type: 'amount' as const },
   { key: 'netChange', label: 'Net', type: 'amount' as const },
   { key: 'endingBalance', label: 'Ending', type: 'amount' as const },
+  { key: 'scheduledIncomeCount', label: 'Scheduled income count' },
+  { key: 'scheduledExpenseCount', label: 'Scheduled expense count' },
 ];
 
 async function project() {
@@ -64,6 +66,8 @@ async function project() {
         projectedExpenses: projection.projectedExpenses ?? 'Unknown',
         netChange: projection.netChange ?? 'Unknown',
         endingBalance: projection.endingBalance ?? 'Unknown',
+        scheduledIncomeCount: projection.scheduledIncomeCount ?? 'Unknown',
+        scheduledExpenseCount: projection.scheduledExpenseCount ?? 'Unknown',
       }));
       dataWarning.value =
         res.result.dataWarning ??
