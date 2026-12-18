@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createApp, defineEventHandler, setResponseStatus, toNodeListener } from 'h3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { OperationalAuth } from '@balanceframe/workflow-store';
 
 const deps = vi.hoisted(() => ({
   preview: vi.fn(),
@@ -13,6 +14,9 @@ const deps = vi.hoisted(() => ({
   changed: false,
   agent: false,
   store: {},
+  spaceId: 'space',
+  membershipId: 'membership',
+  auth: { method: 'session', actorId: 'human', sessionId: 'session' } as OperationalAuth,
 }));
 vi.mock('@balanceframe/application', () => ({
   CategorizationPreviewService: class {
@@ -45,10 +49,11 @@ vi.mock('../../server/utils/space-context', () => ({
     }
     return {
       ok: true,
-      space: { id: 'space', budgetId: deps.changed ? 'other' : 'budget' },
+      membership: { id: deps.membershipId },
+      space: { id: deps.spaceId, budgetId: deps.changed ? 'other' : 'budget' },
       auth: deps.agent
         ? { method: 'api-key', actorId: 'agent', principalType: 'agent' }
-        : { method: 'session', actorId: 'human', sessionId: 'session' },
+        : deps.auth,
     };
   },
 }));
@@ -71,6 +76,9 @@ beforeEach(() => {
   deps.selected = true;
   deps.changed = false;
   deps.agent = false;
+  deps.spaceId = 'space';
+  deps.membershipId = 'membership';
+  deps.auth = { method: 'session', actorId: 'human', sessionId: 'session' };
   deps.preview.mockResolvedValue(report);
   deps.native.mockResolvedValue({});
   deps.manager.mockReturnValue({});
@@ -118,7 +126,7 @@ describe('categorization preview HTTP boundary', () => {
         spaceId: 'space',
         budgetId: 'budget',
         proposalId: 'proposal',
-        auth: { method: 'session', actorId: 'human', sessionId: 'session' },
+        auth: deps.auth,
       }),
     );
     expect(deps.preview).toHaveBeenCalledTimes(1);
@@ -149,6 +157,75 @@ describe('categorization preview HTTP boundary', () => {
       });
       const { response, body } = await request();
       expect(response.status).toBe(kind === 'revocation' ? 403 : 409);
+      expect(body.result).toBeNull();
+      expect(JSON.stringify(body)).not.toContain('proposedCategoryId');
+    },
+  );
+  it('publishes a stable human API-key preview', async () => {
+    deps.auth = {
+      method: 'api-key',
+      actorId: 'human',
+      credentialId: 'key',
+      credentialOwnerId: 'human',
+      principalType: 'human',
+    };
+    const { response, body } = await request();
+    expect(response.status).toBe(200);
+    expect(body.result).toEqual(report);
+  });
+  it.each([
+    'session',
+    'auth-method',
+    'credential',
+    'credential-owner',
+    'membership',
+    'space',
+  ] as const)(
+    'withholds the completed private result after same-actor %s replacement',
+    async (kind) => {
+      if (kind === 'credential' || kind === 'credential-owner')
+        deps.auth = {
+          method: 'api-key',
+          actorId: 'human',
+          credentialId: 'key',
+          credentialOwnerId: 'human',
+          principalType: 'human',
+        };
+      deps.preview.mockImplementation(async () => {
+        if (kind === 'session')
+          deps.auth = { method: 'session', actorId: 'human', sessionId: 'replacement' };
+        if (kind === 'auth-method')
+          deps.auth = {
+            method: 'api-key',
+            actorId: 'human',
+            credentialId: 'key',
+            credentialOwnerId: 'human',
+            principalType: 'human',
+          };
+        if (kind === 'credential')
+          deps.auth = {
+            method: 'api-key',
+            actorId: 'human',
+            credentialId: 'replacement',
+            credentialOwnerId: 'human',
+            principalType: 'human',
+          };
+        if (kind === 'credential-owner')
+          deps.auth = {
+            method: 'api-key',
+            actorId: 'human',
+            credentialId: 'key',
+            credentialOwnerId: 'replacement',
+            principalType: 'human',
+          };
+        if (kind === 'membership') deps.membershipId = 'replacement';
+        if (kind === 'space') deps.spaceId = 'replacement';
+        return report;
+      });
+      const { response, body } = await request();
+      expect(response.status).toBe(409);
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+      expect(body.error.code).toBe('PREVIEW_WITHHELD');
       expect(body.result).toBeNull();
       expect(JSON.stringify(body)).not.toContain('proposedCategoryId');
     },
