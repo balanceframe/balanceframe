@@ -116,6 +116,51 @@ afterEach(() => {
 });
 
 describe('space governance page', () => {
+  it('shows retained delegation revocation without offering another revoke action', async () => {
+    const previous = api.getMockImplementation()!;
+    const revokedAt = '2098-01-02T10:00:00.000Z';
+    const delegation = {
+      id: 'retained-delegation',
+      agentId: 'retained-agent',
+      issuerMembershipId: 'membership-owner',
+      version: '1',
+      rights: [],
+      validFrom: '2098-01-01T00:00:00.000Z',
+      validUntil: null,
+      revokedAt,
+    };
+    api.mockImplementation((url, options) =>
+      url.endsWith('/delegations')
+        ? Promise.resolve(
+            ok({
+              delegations: [
+                delegation,
+                {
+                  ...delegation,
+                  id: 'unrevoked-delegation',
+                  agentId: 'unrevoked-agent',
+                  revokedAt: null,
+                },
+              ],
+            }),
+          )
+        : previous(url, options),
+    );
+    const page = mountPage();
+    await flushPromises();
+    const rows = page.findAll('tbody tr');
+    const revoked = rows.find((row) => row.text().includes('retained-agent'))!;
+    expect(revoked.text()).toContain(`Revoked ${revokedAt}`);
+    expect(revoked.find('button').exists()).toBe(false);
+    const unrevoked = rows.find((row) => row.text().includes('unrevoked-agent'))!;
+    expect(unrevoked.get('button').text()).toBe('Revoke version');
+    expect(unrevoked.text()).not.toContain('Revoked');
+    expect(proofFetch).not.toHaveBeenCalled();
+    expect(
+      api.mock.calls.every(([, options]) => !options?.method || options.method === 'GET'),
+    ).toBe(true);
+  });
+
   it('keeps categorization controls disabled and stopped until an explicit reauthenticated save', async () => {
     boundCategorizationFixture();
     const page = mountPage(); await flushPromises();
