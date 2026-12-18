@@ -339,9 +339,9 @@ describe('Phase 8.5 deterministic browser acceptance workflows', () => {
         .findAll('tbody tr')
         .map((row) => row.findAll('td').map((cell) => cell.text())),
     ).toEqual([
-      ['2026-07', '0.00 USD', '0.00 USD', '0.00 USD', '50.00 USD'],
-      ['2026-08', '0.00 USD', '0.00 USD', '0.00 USD', '50.00 USD'],
-      ['2026-09', '0.00 USD', '0.00 USD', '0.00 USD', '50.00 USD'],
+      ['2026-07', '0.00 USD', '0.00 USD', '0.00 USD', '50.00 USD', '0', '0'],
+      ['2026-08', '0.00 USD', '0.00 USD', '0.00 USD', '50.00 USD', '0', '0'],
+      ['2026-09', '0.00 USD', '0.00 USD', '0.00 USD', '50.00 USD', '0', '0'],
     ]);
     expect(
       wrapper
