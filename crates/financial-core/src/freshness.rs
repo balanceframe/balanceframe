@@ -155,7 +155,7 @@ fn epoch_days(s: &str) -> Option<i64> {
     let y: i64 = digits[..4].parse().ok()?;
     let m: i64 = digits[4..6].parse().ok()?;
     let d: i64 = digits[6..8].parse().ok()?;
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+    if chrono::NaiveDate::from_ymd_opt(y as i32, m as u32, d as u32).is_none() {
         return None;
     }
     let (y, m) = if m <= 2 { (y - 1, m + 12) } else { (y, m) };
