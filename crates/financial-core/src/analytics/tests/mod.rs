@@ -1182,3 +1182,119 @@ fn test_scenario_non_mutation_on_compare() {
     assert_eq!(baseline.id.id, original_baseline_id);
     assert_eq!(comparison.payload, original_comparison_payload);
 }
+
+#[test]
+fn test_income_reliability_exact_typical_amounts() {
+    let categories = [make_category("income", "Income", true)];
+    for (amounts, expected) in [
+        (vec![i64::MAX, i64::MAX], i64::MAX),
+        (vec![9_007_199_254_740_993], 9_007_199_254_740_993),
+        (vec![9_007_199_254_740_993, 9_007_199_254_740_994], 9_007_199_254_740_994),
+        (vec![1, 2], 2),
+        (vec![1, 1, 2], 1),
+    ] {
+        let transactions: Vec<_> = amounts.iter().enumerate().map(|(i, amount)| {
+            make_transaction(&format!("tx{i}"), *amount, Some("income"), Some("Employer"), "2026-01-01")
+        }).collect();
+        let report = compute_income_reliability(&transactions, &[], &categories);
+        assert_eq!(report.availability, AnalysisAvailability::Available);
+        assert_eq!(report.sources.len(), 1);
+        assert_eq!(report.sources[0].typical_monthly, Money::new(expected, "USD"));
+        assert_eq!(report.total_monthly, Some(Money::new(expected, "USD")));
+        assert_eq!(report.sources[0].payment_count as usize, amounts.len());
+    }
+}
+
+#[test]
+fn test_income_reliability_unrepresentable_total_is_unknown() {
+    let categories = [make_category("income", "Income", true)];
+    let mut transactions = [
+        make_transaction("tx1", i64::MAX, Some("income"), Some("A"), "2026-01-01"),
+        make_transaction("tx2", 1, Some("income"), Some("B"), "2026-01-01"),
+    ];
+    for _ in 0..2 {
+        let report = compute_income_reliability(&transactions, &[], &categories);
+        assert_eq!(report.availability, AnalysisAvailability::Unknown);
+        assert!(report.sources.is_empty());
+        assert_eq!(report.total_monthly, None);
+        assert_eq!(report.overall_score, None);
+        let health = compute_multidimensional_health(None, None, Some(&report), None, None);
+        assert!(health.dimensions.is_empty());
+        transactions.reverse();
+    }
+}
+
+#[test]
+fn test_income_reliability_mixed_accepted_currencies_are_unknown() {
+    let categories = [make_category("income", "Income", true)];
+    for other_payee in ["Employer", "Other"] {
+        let usd = make_transaction("usd", 100, Some("income"), Some("Employer"), "2026-01-01");
+        let mut eur = make_transaction("eur", 200, Some("income"), Some(other_payee), "2026-01-01");
+        eur.amount = Money::new(200, "EUR");
+        for transactions in [[usd.clone(), eur.clone()], [eur, usd.clone()]] {
+            let report = compute_income_reliability(&transactions, &[], &categories);
+            assert_eq!(report.availability, AnalysisAvailability::Unknown);
+            assert!(report.sources.is_empty());
+            assert_eq!(report.total_monthly, None);
+        }
+        let mut eur_schedule = make_schedule(other_payee, 200, "monthly", "2026-02-01", None);
+        eur_schedule.amount = Money::new(200, "EUR");
+        let report = compute_income_reliability(&[usd], &[eur_schedule.clone()], &categories);
+        assert_eq!(report.availability, AnalysisAvailability::Unknown);
+        let usd_schedule = make_schedule("Employer", 100, "monthly", "2026-02-01", None);
+        for schedules in [[usd_schedule.clone(), eur_schedule.clone()], [eur_schedule, usd_schedule]] {
+            let report = compute_income_reliability(&[], &schedules, &categories);
+            assert_eq!(report.availability, AnalysisAvailability::Unknown);
+            assert_eq!(report.overall_score, None);
+        }
+    }
+}
+
+#[test]
+fn test_income_reliability_ignored_money_does_not_change_currency() {
+    let categories = [make_category("income", "Income", true)];
+    let mut ignored = make_transaction("ignored", -100, Some("income"), Some("Other"), "2026-01-01");
+    ignored.amount = Money::new(-100, "EUR");
+    let mut outside = ignored.clone();
+    outside.amount = Money::new(100, "EUR");
+    outside.category_id = Some("expense".into());
+    let mut schedule = make_schedule("Other", -100, "monthly", "2026-02-01", None);
+    schedule.amount = Money::new(-100, "EUR");
+    let income = make_transaction("income", 123, Some("income"), Some("Employer"), "2026-01-01");
+    let report = compute_income_reliability(&[income, ignored, outside], &[schedule], &categories);
+    assert_eq!(report.availability, AnalysisAvailability::Available);
+    assert_eq!(report.total_monthly, Some(Money::new(123, "USD")));
+    assert_eq!(report.sources.len(), 1);
+}
+
+#[test]
+fn test_income_reliability_preserves_supported_foreign_currency() {
+    let categories = [make_category("income", "Income", true)];
+    let mut income = make_transaction("income", 123, Some("income"), Some("Employer"), "2026-01-01");
+    income.amount = Money::new(123, "EUR");
+    let mut zero = income.clone();
+    zero.amount = Money::new(0, "USD");
+    let mut minimum = income.clone();
+    minimum.amount = Money::new(i64::MIN, "USD");
+    let mut schedule = make_schedule("Employer", 125, "monthly", "2026-02-01", None);
+    schedule.amount = Money::new(125, "EUR");
+    let report = compute_income_reliability(&[income, zero, minimum], &[schedule], &categories);
+    assert_eq!(report.availability, AnalysisAvailability::Available);
+    assert_eq!(report.total_monthly, Some(Money::new(124, "EUR")));
+    assert_eq!(report.sources[0].typical_monthly, Money::new(124, "EUR"));
+    assert_eq!(report.sources[0].payment_count, 2);
+}
+
+#[test]
+fn test_income_reliability_representable_aggregate_boundary() {
+    let categories = [make_category("income", "Income", true)];
+    let transactions = [
+        make_transaction("tx1", i64::MAX - 1, Some("income"), Some("A"), "2026-01-01"),
+        make_transaction("tx2", 1, Some("income"), Some("B"), "2026-01-01"),
+    ];
+    let report = compute_income_reliability(&transactions, &[], &categories);
+    assert_eq!(report.availability, AnalysisAvailability::Available);
+    assert_eq!(report.total_monthly, Some(Money::new(i64::MAX, "USD")));
+    assert_eq!(report.sources[0].typical_monthly, Money::new(i64::MAX - 1, "USD"));
+    assert_eq!(report.sources[1].typical_monthly, Money::new(1, "USD"));
+}
