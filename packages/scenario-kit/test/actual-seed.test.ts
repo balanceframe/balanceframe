@@ -255,10 +255,10 @@ afterAll(() => {
 
 describe('historical Actual budget month initialization', () => {
   it.each(['0000-00-00T12:00:00Z', '0000-02-30T12:00:00Z'])(
-    'rejects invalid opening date %s before SDK writes',
+    'rejects invalid snapshot calendar date %s before SDK writes',
     async (snapshotDate) => {
       const ledger = draftLedger((draft) => { draft.snapshotDate = snapshotDate; });
-      await expect(populateActualBudget(ledger)).rejects.toThrow('invalid opening balance date');
+      await expect(populateActualBudget(ledger)).rejects.toThrow('invalid snapshotDate');
     },
   );
 
@@ -465,6 +465,155 @@ describe('shared ProtocolSnapshot Actual seeder', () => {
         ]),
       );
     });
+  });
+
+  it.each([
+    [
+      'parent September 31',
+      (draft: SeedLedgerDraft) => {
+        draft.transactions[0]!.date = '2026-09-31';
+      },
+      'transactions[0].date',
+    ],
+    [
+      'parent February 30',
+      (draft: SeedLedgerDraft) => {
+        draft.transactions[0]!.date = '2027-02-30';
+      },
+      'transactions[0].date',
+    ],
+    [
+      'split child September 31',
+      (draft: SeedLedgerDraft) => {
+        draft.transactions[1]!.subtransactions[0]!.date = '2026-09-31';
+      },
+      'transactions[1].subtransactions[0].date',
+    ],
+    [
+      'split child February 30',
+      (draft: SeedLedgerDraft) => {
+        draft.transactions[1]!.subtransactions[0]!.date = '2027-02-30';
+      },
+      'transactions[1].subtransactions[0].date',
+    ],
+    [
+      'snapshot February 30',
+      (draft: SeedLedgerDraft) => {
+        draft.snapshotDate = '2027-02-30T12:00:00Z';
+      },
+      'snapshotDate',
+    ],
+    [
+      'snapshot September 31 offset',
+      (draft: SeedLedgerDraft) => {
+        draft.snapshotDate = '2026-09-31T01:00:00+14:00';
+      },
+      'snapshotDate',
+    ],
+  ] as const)(
+    'rejects non-minimum %s before any Actual entity is written',
+    async (_label, mutate, field) => {
+      await withFreshActualBudget(async () => {
+        const before = await readActualState();
+        const groups = await actualSdk.getCategoryGroups();
+        await expect(populateActualBudget(draftLedger(mutate))).rejects.toThrow(`invalid ${field}`);
+        expect(await readActualState()).toEqual(before);
+        expect(await actualSdk.getCategoryGroups()).toEqual(groups);
+        const root = mkdtempSync(join(tmpdir(), 'balanceframe-invalid-date-client-'));
+        const clientDir = join(root, 'client');
+        try {
+          await expect(
+            seedActualBudget({
+              serverUrl: 'http://127.0.0.1:1',
+              secretKey: 'unused-synthetic',
+              clientDir,
+              budgetName: 'Invalid dates',
+              ledger: draftLedger(mutate),
+            }),
+          ).rejects.toThrow(`invalid ${field}`);
+          expect(existsSync(clientDir)).toBe(false);
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      });
+    },
+  );
+
+  it.each([
+    ['date-only snapshot', '2026-07-01', '2026-07-15', true],
+    ['UTC snapshot', '2026-07-01T00:30:00Z', '2026-07-15', true],
+    ['offset snapshot', '2026-07-01T00:30:00+14:00', '2026-07-15', true],
+    ['fractional offset snapshot', '2026-07-01T00:30:00.123456789-12:00', '2026-07-15', true],
+    ['historical leap day', '2026-07-15T00:00:00Z', '2024-02-29', true],
+    ['valid month end', '2026-07-15T00:00:00Z', '2026-09-30', true],
+    ['valid year end', '2027-01-01T00:00:00Z', '2026-12-31', true],
+    ['future snapshot', '2027-06-01T00:00:00Z', '2026-07-15', true],
+  ] as const)(
+    'preserves %s and exact money through Actual',
+    async (_label, snapshotDate, date, cleared) => {
+      await withFreshActualBudget(async () => {
+        const ledger = draftLedger((draft) => {
+          draft.snapshotDate = snapshotDate;
+          draft.transactions[0]!.date = date;
+          draft.transactions[0]!.cleared = cleared;
+        });
+        const before = structuredClone(ledger);
+        const ids = await populateActualBudget(ledger);
+        expect(ledger).toEqual(before);
+        for (const account of ledger.accounts) {
+          expect(await getAccountBalance(ids.accountIds[account.id]!)).toBe(
+            Number(account.clearedBalance.minorUnits),
+          );
+        }
+        const rows = await readAllTransactions();
+        expect(rows.find((row) => row.id === ids.transactionIds.tx_000)).toMatchObject({
+          date,
+          amount: -1500,
+          cleared,
+        });
+        expect(rows).toHaveLength(4);
+        const month = await getBudgetMonth('2026-07');
+        expect(
+          month.categoryGroups
+            .flatMap((group) => group.categories ?? [])
+            .find((row) => row.id === ids.categoryIds.cat_2)?.budgeted,
+        ).toBe(2000);
+      });
+    },
+  );
+
+  it.each([
+    [
+      'future parent',
+      (draft: SeedLedgerDraft) => {
+        draft.transactions[0]!.date = '2099-12-31';
+      },
+    ],
+    [
+      'year-zero snapshot',
+      (draft: SeedLedgerDraft) => {
+        draft.snapshotDate = '0000-02-29T00:00:00Z';
+      },
+    ],
+    [
+      'century leap day',
+      (draft: SeedLedgerDraft) => {
+        draft.transactions[0]!.date = '2000-02-29';
+      },
+    ],
+  ] as const)('accepts the %s calendar before the SDK write boundary', async (_label, mutate) => {
+    const ledger = draftLedger(mutate);
+    const before = structuredClone(ledger);
+    const boundary = vi
+      .spyOn(actualSdk, 'createCategoryGroup')
+      .mockRejectedValue(new Error('calendar accepted'));
+    try {
+      await expect(populateActualBudget(ledger)).rejects.toThrow('calendar accepted');
+      expect(boundary).toHaveBeenCalledTimes(1);
+      expect(ledger).toEqual(before);
+    } finally {
+      boundary.mockRestore();
+    }
   });
 
   it('admits exact native merchant metadata on imported, manual, and split rows', async () => {
