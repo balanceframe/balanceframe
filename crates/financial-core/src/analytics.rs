@@ -1116,6 +1116,8 @@ pub struct ForecastCalibration {
 ///
 /// Returns `NoConfiguration` when no budget months exist.
 /// Returns `InsufficientData` when fewer than 2 periods exist.
+/// Returns `Unknown` without metrics when a monetary total or magnitude cannot
+/// be represented in the supported range.
 pub fn compute_forecast_calibration(
     budget_months: &[crate::snapshots::BudgetMonth],
     transactions: &[crate::snapshots::Transaction],
@@ -1135,6 +1137,16 @@ pub fn compute_forecast_calibration(
         };
     }
 
+    let unknown = || ForecastCalibration {
+        availability: AnalysisAvailability::Unknown,
+        metrics: vec![],
+        overall_calibrated: false,
+        recommendations: vec![
+            "Forecast calibration unavailable: monetary totals exceed the supported range."
+                .to_string(),
+        ],
+    };
+
     let mut metrics = Vec::new();
     let mut all_calibrated = true;
     let mut recommendations = Vec::new();
@@ -1144,24 +1156,20 @@ pub fn compute_forecast_calibration(
     let mut income_actual: Vec<(String, i64)> = Vec::new();
 
     for bm in budget_months {
-        let month_forecast: i64 = bm
-            .categories
-            .values()
-            .map(|bc| {
-                if bc.amount.minor_units() > 0 {
-                    bc.amount.minor_units()
-                } else {
-                    0
-                }
-            })
-            .sum();
+        let Some(month_forecast) = bm.categories.values().try_fold(0_i64, |sum, bc| {
+            sum.checked_add(bc.amount.minor_units().max(0))
+        }) else {
+            return unknown();
+        };
         income_forecast.push((bm.month.clone(), month_forecast));
 
-        let month_actual: i64 = transactions
+        let Some(month_actual) = transactions
             .iter()
             .filter(|tx| tx.amount.minor_units() > 0 && tx.date.starts_with(&bm.month))
-            .map(|tx| tx.amount.minor_units())
-            .sum();
+            .try_fold(0_i64, |sum, tx| sum.checked_add(tx.amount.minor_units()))
+        else {
+            return unknown();
+        };
         income_actual.push((bm.month.clone(), month_actual));
     }
 
@@ -1183,24 +1191,27 @@ pub fn compute_forecast_calibration(
     let mut expense_actual: Vec<(String, i64)> = Vec::new();
 
     for bm in budget_months {
-        let month_forecast: i64 = bm
+        let Some(month_forecast) = bm
             .categories
             .values()
-            .map(|bc| {
-                if bc.amount.minor_units() < 0 {
-                    bc.amount.minor_units().unsigned_abs() as i64
-                } else {
-                    0
-                }
+            .filter(|bc| bc.amount.minor_units() < 0)
+            .try_fold(0_i64, |sum, bc| {
+                sum.checked_add(bc.amount.minor_units().checked_abs()?)
             })
-            .sum();
+        else {
+            return unknown();
+        };
         expense_forecast.push((bm.month.clone(), month_forecast));
 
-        let month_actual: i64 = transactions
+        let Some(month_actual) = transactions
             .iter()
             .filter(|tx| tx.amount.minor_units() < 0 && tx.date.starts_with(&bm.month))
-            .map(|tx| tx.amount.minor_units().unsigned_abs() as i64)
-            .sum();
+            .try_fold(0_i64, |sum, tx| {
+                sum.checked_add(tx.amount.minor_units().checked_abs()?)
+            })
+        else {
+            return unknown();
+        };
         expense_actual.push((bm.month.clone(), month_actual));
     }
 
