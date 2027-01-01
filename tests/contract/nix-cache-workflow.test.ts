@@ -120,7 +120,7 @@ describe.each(workflows)('Nix cache contract for $filename', ({ source, expected
     );
   });
 
-  it('keys every cache step by runner OS and the flake files', () => {
+  it('versions both cache keys by runner OS and the flake files', () => {
     const steps = cacheActionSteps(source);
     expect(steps).toHaveLength(expectedCacheSteps);
 
@@ -130,12 +130,12 @@ describe.each(workflows)('Nix cache contract for $filename', ({ source, expected
 
       expect(primaryKey).toBeDefined();
       expect(primaryKey).toMatch(
-        /^(["']?)nix-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*hashFiles\([^)]*\)\s*\}\}\1$/,
+        /^(["']?)nix-v2-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*hashFiles\([^)]*\)\s*\}\}\1$/,
       );
       const hashFilesArguments = primaryKey?.match(/\$\{\{\s*hashFiles\(([^)]*)\)\s*\}\}/)?.[1];
       expect(hashFilesArguments).toContain('flake.nix');
       expect(hashFilesArguments).toContain('flake.lock');
-      expect(restorePrefix).toMatch(/^(["']?)nix-\$\{\{\s*runner\.os\s*\}\}-\1$/);
+      expect(restorePrefix).toMatch(/^(["']?)nix-v2-\$\{\{\s*runner\.os\s*\}\}-\1$/);
     }
   });
 });
