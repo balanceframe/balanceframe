@@ -254,6 +254,61 @@ afterAll(() => {
 });
 
 describe('historical Actual budget month initialization', () => {
+  it.each(['0000-00-00T12:00:00Z', '0000-02-30T12:00:00Z'])(
+    'rejects invalid opening date %s before SDK writes',
+    async (snapshotDate) => {
+      const ledger = draftLedger((draft) => { draft.snapshotDate = snapshotDate; });
+      await expect(populateActualBudget(ledger)).rejects.toThrow('invalid opening balance date');
+    },
+  );
+
+  it.each([
+    ['funded-purchase', '2026-09-06', '2026-09-01'],
+    ['governance-scoped-access', '2026-09-06', '2026-09-01'],
+    ['import-after-completion', '2026-09-06', '2026-09-01'],
+    ['ambiguous-completion', '2026-09-06', '2026-09-01'],
+    ['funded-purchase', '2027-06-06', '2027-01-01'],
+  ])(
+    'keeps %s opening balances in its historical fixture range without adding transactions',
+    async (scenarioId, anchor, openingDate) => {
+      const dataDir = mkdtempSync(join(tmpdir(), 'balanceframe-historical-empty-'));
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2027-01-01T12:00:00Z'));
+      try {
+        await init({ dataDir });
+        if (!actualSdk.internal) throw new Error('Actual API client is not initialized');
+        await actualSdk.internal.send('create-budget', {
+          budgetName: 'Historical opening balance range', avoidUpload: true,
+        });
+        const scenario = materializeScenario(scenarioId, new Date(`${anchor}T12:00:00Z`));
+        const before = structuredClone(scenario.ledger);
+        const ids = await populateActualBudget(scenario.ledger);
+        expect(scenario.ledger).toEqual(before);
+        const month = await getBudgetMonth(anchor.slice(0, 7));
+        for (const budget of scenario.ledger.budgets) {
+          for (const category of Object.values(budget.categories)) {
+            const actual = month.categoryGroups.flatMap((group) => group.categories)
+              .find((row) => row.id === ids.categoryIds[category.categoryId]);
+            expect(actual?.budgeted).toBe(Number(category.amount.minorUnits));
+          }
+        }
+        for (const account of scenario.ledger.accounts) {
+          expect(await getAccountBalance(ids.accountIds[account.id]!)).toBe(Number(account.clearedBalance.minorUnits));
+          const rows = await getTransactions(ids.accountIds[account.id]!);
+          expect(rows).toHaveLength(1);
+          expect(rows[0]).toMatchObject({ date: openingDate, amount: Number(account.clearedBalance.minorUnits) });
+        }
+      } finally {
+        try {
+          await shutdown();
+          rmSync(dataDir, { recursive: true, force: true });
+        } finally {
+          vi.useRealTimers();
+        }
+      }
+    },
+  );
+
   it('preserves budget assignments when historical transactions extend Actual beyond its initial month range', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'balanceframe-historical-budget-'));
     vi.useFakeTimers({ toFake: ['Date'] });
