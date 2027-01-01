@@ -440,6 +440,17 @@ function ruleSemantics(payload: Omit<APIRuleEntity, 'id'>): string {
   });
 }
 
+function assertCalendarDate(value: string, label: string): void {
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+    Number.isNaN(parsed.getTime()) ||
+    parsed.toISOString().slice(0, 10) !== value
+  ) {
+    fail(`invalid ${label}`);
+  }
+}
+
 function validateLedger(input: ProtocolSnapshot): PreparedLedger {
   let snapshot: ProtocolSnapshot;
   try {
@@ -449,6 +460,9 @@ function validateLedger(input: ProtocolSnapshot): PreparedLedger {
       `Actual fixture validation failed: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+
+  // Preserve protocol timestamp text; only its consumed calendar prefix is checked.
+  assertCalendarDate(snapshot.snapshotDate.slice(0, 10), 'snapshotDate');
 
   assertUniqueIds(snapshot.rules, 'rules');
   if (snapshot.schedules.length > 0) {
@@ -520,6 +534,7 @@ function validateLedger(input: ProtocolSnapshot): PreparedLedger {
   const transactionImportedIds = new Map<string, number>();
   const transactionSumsByAccount = new Map<string, bigint>();
   const visitTransaction = (transaction: Transaction, path: string, nested: boolean): void => {
+    assertCalendarDate(transaction.date, `${path}.date`);
     if (transactionIds.has(transaction.id)) {
       fail(`duplicate transaction logical id ${JSON.stringify(transaction.id)}`);
     }
@@ -654,14 +669,7 @@ function validateLedger(input: ProtocolSnapshot): PreparedLedger {
     ...snapshot.budgets.map((budget) => `${budget.month}-01`),
     ...snapshot.transactions.map((transaction) => transaction.date),
   ].sort()[0]!;
-  const parsedOpeningDate = new Date(`${openingDate}T00:00:00Z`);
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(openingDate) ||
-    Number.isNaN(parsedOpeningDate.getTime()) ||
-    parsedOpeningDate.toISOString().slice(0, 10) !== openingDate
-  ) {
-    fail('invalid opening balance date');
-  }
+  assertCalendarDate(openingDate, 'opening balance date');
   return {
     snapshot,
     openingDate,
