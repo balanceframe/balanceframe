@@ -5,10 +5,15 @@ use serde_json::{json, Value};
 fn snapshot(amounts: &[&str]) -> ProtocolSnapshot {
     let mut fixture: Value = serde_json::from_str(include_str!(
         "../../../protocol/fixtures/representative.json"
-    )).unwrap();
+    ))
+    .unwrap();
     fixture["transactions"] = json!([]);
-    fixture["budgets"] = Value::Array(["2026-01", "2026-02"].iter().map(|date| {
-        let categories = amounts.iter().enumerate().map(|(i, amount)| {
+    fixture["budgets"] =
+        Value::Array(
+            ["2026-01", "2026-02"]
+                .iter()
+                .map(|date| {
+                    let categories = amounts.iter().enumerate().map(|(i, amount)| {
             let id = format!("category-{i}");
             (id.clone(), json!({
                 "categoryId": id,
@@ -18,23 +23,30 @@ fn snapshot(amounts: &[&str]) -> ProtocolSnapshot {
                 "carriesOver": false
             }))
         }).collect::<serde_json::Map<String, Value>>();
-        json!({"id": date, "month": date, "categories": categories})
-    }).collect());
+                    json!({"id": date, "month": date, "categories": categories})
+                })
+                .collect(),
+        );
     serde_json::from_value(fixture).unwrap()
 }
 
 #[test]
 fn forecast_protocol_serializes_unknown_without_success_metrics() {
-    for amounts in [vec!["9223372036854775807", "1"], vec!["-9223372036854775808"]] {
+    for amounts in [
+        vec!["9223372036854775807", "1"],
+        vec!["-9223372036854775808"],
+    ] {
         let report = compute_forecast_calibration_from_snapshot(&snapshot(&amounts));
         assert_eq!(report.availability, AnalysisAvailability::Unknown);
         let result = serde_json::to_value(report).unwrap();
         assert_eq!(result["availability"], "unknown");
         assert_eq!(result["overallCalibrated"], false);
         assert_eq!(result["metrics"], json!([]));
-        assert!(result["recommendations"].as_array().unwrap().iter().all(|r| {
-            !r.as_str().unwrap().contains("well-calibrated")
-        }));
+        assert!(result["recommendations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| { !r.as_str().unwrap().contains("well-calibrated") }));
     }
 }
 

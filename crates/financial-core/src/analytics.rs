@@ -340,8 +340,11 @@ pub fn compute_liquidity_coverage(
                 .map(|obligation| obligation.amount.minor_units())
                 .fold(0_i64, i64::saturating_add);
             coverage.push(CoverageRatio {
-                ratio: (current_obligations > 0)
-                    .then(|| liquid_minor as f64 / current_obligations as f64),
+                ratio: if current_obligations > 0 {
+                    Some(liquid_minor as f64 / current_obligations as f64)
+                } else {
+                    None
+                },
                 label: if current_obligations > 0 {
                     "30-day coverage".to_string()
                 } else {
@@ -1153,13 +1156,9 @@ pub fn compute_forecast_calibration(
     let mut income_actual: Vec<(String, i64)> = Vec::new();
 
     for bm in budget_months {
-        let Some(month_forecast) = bm
-            .categories
-            .values()
-            .try_fold(0_i64, |sum, bc| {
-                sum.checked_add(bc.amount.minor_units().max(0))
-            })
-        else {
+        let Some(month_forecast) = bm.categories.values().try_fold(0_i64, |sum, bc| {
+            sum.checked_add(bc.amount.minor_units().max(0))
+        }) else {
             return unknown();
         };
         income_forecast.push((bm.month.clone(), month_forecast));

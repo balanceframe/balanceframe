@@ -8,23 +8,31 @@ fn month(date: &str, amounts: &[i64]) -> BudgetMonth {
     BudgetMonth {
         id: date.into(),
         month: date.into(),
-        categories: amounts.iter().enumerate().map(|(i, amount)| {
-            let id = format!("category-{i}");
-            (id.clone(), BudgetCategory {
-                category_id: id,
-                amount: Money::new(*amount, "USD"),
-                carryover: Money::new(0, "USD"),
-                carryover_from_previous: Money::new(0, "USD"),
-                carries_over: false,
+        categories: amounts
+            .iter()
+            .enumerate()
+            .map(|(i, amount)| {
+                let id = format!("category-{i}");
+                (
+                    id.clone(),
+                    BudgetCategory {
+                        category_id: id,
+                        amount: Money::new(*amount, "USD"),
+                        carryover: Money::new(0, "USD"),
+                        carryover_from_previous: Money::new(0, "USD"),
+                        carries_over: false,
+                    },
+                )
             })
-        }).collect(),
+            .collect(),
     }
 }
 
 fn transaction(date: &str, amount: i64) -> Transaction {
     let fixture: Value = serde_json::from_str(include_str!(
         "../../../protocol/fixtures/representative.json"
-    )).unwrap();
+    ))
+    .unwrap();
     let mut tx: Transaction = serde_json::from_value(fixture["transactions"][0].clone()).unwrap();
     tx.date = date.into();
     tx.amount = Money::new(amount, "USD");
@@ -43,7 +51,8 @@ fn assert_unknown(report: ForecastCalibration) {
 #[test]
 fn forecast_income_sum_overflow_is_unknown() {
     assert_unknown(compute_forecast_calibration(
-        &[month("2026-01", &[i64::MAX, 1]), month("2026-02", &[])], &[],
+        &[month("2026-01", &[i64::MAX, 1]), month("2026-02", &[])],
+        &[],
     ));
 }
 
@@ -51,14 +60,18 @@ fn forecast_income_sum_overflow_is_unknown() {
 fn actual_income_sum_overflow_is_unknown() {
     assert_unknown(compute_forecast_calibration(
         &[month("2026-01", &[]), month("2026-02", &[])],
-        &[transaction("2026-01-01", i64::MAX), transaction("2026-01-02", 1)],
+        &[
+            transaction("2026-01-01", i64::MAX),
+            transaction("2026-01-02", 1),
+        ],
     ));
 }
 
 #[test]
 fn forecast_expense_sum_overflow_is_unknown() {
     assert_unknown(compute_forecast_calibration(
-        &[month("2026-01", &[-i64::MAX, -1]), month("2026-02", &[])], &[],
+        &[month("2026-01", &[-i64::MAX, -1]), month("2026-02", &[])],
+        &[],
     ));
 }
 
@@ -66,14 +79,18 @@ fn forecast_expense_sum_overflow_is_unknown() {
 fn actual_expense_sum_overflow_is_unknown() {
     assert_unknown(compute_forecast_calibration(
         &[month("2026-01", &[]), month("2026-02", &[])],
-        &[transaction("2026-01-01", -i64::MAX), transaction("2026-01-02", -1)],
+        &[
+            transaction("2026-01-01", -i64::MAX),
+            transaction("2026-01-02", -1),
+        ],
     ));
 }
 
 #[test]
 fn minimum_forecast_expense_magnitude_is_unknown() {
     assert_unknown(compute_forecast_calibration(
-        &[month("2026-01", &[i64::MIN]), month("2026-02", &[])], &[],
+        &[month("2026-01", &[i64::MIN]), month("2026-02", &[])],
+        &[],
     ));
 }
 
@@ -91,8 +108,10 @@ fn representable_income_and_expense_boundaries_stay_calibrated() {
         let amounts = [sign * (i64::MAX - 1), sign];
         let months = [month("2026-01", &amounts), month("2026-02", &amounts)];
         let actual = [
-            transaction("2026-01-01", amounts[0]), transaction("2026-01-02", amounts[1]),
-            transaction("2026-02-01", amounts[0]), transaction("2026-02-02", amounts[1]),
+            transaction("2026-01-01", amounts[0]),
+            transaction("2026-01-02", amounts[1]),
+            transaction("2026-02-01", amounts[0]),
+            transaction("2026-02-02", amounts[1]),
         ];
         let report = compute_forecast_calibration(&months, &actual);
         assert_eq!(report.availability, AnalysisAvailability::Available);
@@ -108,8 +127,10 @@ fn representable_income_and_expense_boundaries_stay_calibrated() {
 fn out_of_period_extremes_do_not_invalidate_calibration() {
     let months = [month("2026-01", &[1]), month("2026-02", &[1])];
     let actual = [
-        transaction("2026-01-01", 1), transaction("2026-02-01", 1),
-        transaction("2027-01-01", i64::MAX), transaction("2027-01-02", 1),
+        transaction("2026-01-01", 1),
+        transaction("2026-02-01", 1),
+        transaction("2027-01-01", i64::MAX),
+        transaction("2027-01-02", 1),
         transaction("2027-01-03", i64::MIN),
     ];
     let report = compute_forecast_calibration(&months, &actual);
@@ -128,7 +149,8 @@ fn late_expense_failure_withholds_prior_income_metric() {
 #[test]
 fn insufficient_periods_keep_precedence_over_extreme_amounts() {
     let report = compute_forecast_calibration(
-        &[month("2026-01", &[i64::MIN])], &[transaction("2026-01-01", i64::MIN)],
+        &[month("2026-01", &[i64::MIN])],
+        &[transaction("2026-01-01", i64::MIN)],
     );
     assert_eq!(report.availability, AnalysisAvailability::InsufficientData);
     assert!(!report.overall_calibrated);
