@@ -936,13 +936,21 @@ pub struct IncomeReliabilityReport {
 
 /// Compute income reliability from transactions and schedules.
 ///
-/// Returns `NoConfiguration` when no income is found.
-/// Returns `InsufficientData` when there are fewer than 2 income transactions.
+/// Returns `NoConfiguration` without income categories or schedules, and
+/// `InsufficientData` without accepted positive income. Incompatible currencies
+/// or an unrepresentable total return `Unknown` without monetary conclusions.
 pub fn compute_income_reliability(
     transactions: &[crate::snapshots::Transaction],
     schedules: &[crate::snapshots::Schedule],
     categories: &[crate::snapshots::Category],
 ) -> IncomeReliabilityReport {
+    let unknown = || IncomeReliabilityReport {
+        availability: AnalysisAvailability::Unknown,
+        sources: vec![],
+        total_monthly: None,
+        overall_score: None,
+        unreliable_source_count: 0,
+    };
     // Identify income categories
     let income_cat_ids: std::collections::HashSet<String> = categories
         .iter()
@@ -977,6 +985,12 @@ pub fn compute_income_reliability(
         if !in_income_cat {
             continue;
         }
+        if currency
+            .as_deref()
+            .is_some_and(|cur| cur != tx.amount.currency())
+        {
+            return unknown();
+        }
         let payee = tx.payee_name.clone().unwrap_or_else(|| {
             tx.imported_payee
                 .clone()
@@ -992,6 +1006,12 @@ pub fn compute_income_reliability(
     // Also add income schedules
     for sched in schedules {
         if sched.amount.minor_units() > 0 {
+            if currency
+                .as_deref()
+                .is_some_and(|cur| cur != sched.amount.currency())
+            {
+                return unknown();
+            }
             income_by_payee
                 .entry(sched.payee_name.clone().unwrap_or_else(|| sched.id.clone()))
                 .or_default()
@@ -1016,8 +1036,23 @@ pub fn compute_income_reliability(
     let mut unreliable_count = 0_u32;
 
     for (name, amounts) in &income_by_payee {
-        let count = amounts.len() as u32;
-        let mean = amounts.iter().sum::<i64>() as f64 / count.max(1) as f64;
+        let Ok(count) = u32::try_from(amounts.len()) else {
+            return unknown();
+        };
+        let Some(sum) = amounts
+            .iter()
+            .try_fold(0_i128, |sum, amount| sum.checked_add(i128::from(*amount)))
+        else {
+            return unknown();
+        };
+        // Keep money exact; floating point is only for statistical scores.
+        let Some(rounded_sum) = sum.checked_add(i128::from(count) / 2) else {
+            return unknown();
+        };
+        let Ok(typical) = i64::try_from(rounded_sum / i128::from(count)) else {
+            return unknown();
+        };
+        let mean = sum as f64 / f64::from(count);
         let variance = if count > 1 {
             amounts
                 .iter()
@@ -1043,8 +1078,10 @@ pub fn compute_income_reliability(
             0.25
         };
 
-        let typical = (mean.round() as i64).max(0);
-        total_monthly_minor = total_monthly_minor.saturating_add(typical);
+        let Some(total) = total_monthly_minor.checked_add(typical) else {
+            return unknown();
+        };
+        total_monthly_minor = total;
         score_sum += reliability;
         if reliability < 0.5 {
             unreliable_count += 1;
