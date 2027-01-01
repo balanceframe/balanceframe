@@ -1159,6 +1159,26 @@ describe('scenario catalog contract', () => {
     }
   });
 
+  it.each(['pending-debit', 'uncategorized-debit'])(
+    '%s keeps its debit in the funded purchase month across calendar boundaries',
+    (id) => {
+      for (const date of ['2026-09-01', '2026-09-06', '2027-01-01', '2028-02-29', '2028-03-01']) {
+        const scenario = materializeScenario(id, new Date(`${date}T12:00:00Z`));
+        const debit = scenario.ledger.transactions.find(
+          (transaction) => transaction.id === `tx-${id}`,
+        )!;
+        expect(debit.date).toBe(date);
+        expect(debit.amount.minorUnits).toBe('-1000');
+        expect(debit.cleared).toBe(false);
+        const budget = scenario.ledger.budgets.find((month) => month.month === date.slice(0, 7))!;
+        expect(budget.categories['cat-groceries']!.amount.minorUnits).toBe('3000');
+        expect(
+          BigInt(budget.categories['cat-groceries']!.amount.minorUnits) + BigInt(debit.amount.minorUnits),
+        ).toBe(2000n);
+      }
+    },
+  );
+
   it('uses UTC timestamp deltas, calendar-day transaction deltas, calendar-month budget deltas, and leap boundaries', () => {
     const transactionBaseline = materialize('pending-debit');
     const transactionBaselineLedger = ledgerOf(transactionBaseline);
