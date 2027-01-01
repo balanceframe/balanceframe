@@ -84,6 +84,7 @@ type ActualApi = {
   setBudgetCarryover?(month: string, categoryId: string, carriesOver: boolean): Promise<unknown>;
   getBudgetMonth(month: string): Promise<unknown>;
   getBudgetMonths(): Promise<string[]>;
+  batchBudgetUpdates(callback: () => Promise<void>): Promise<void>;
 };
 
 const actualApi = actualApiModule as unknown as ActualApi;
@@ -95,6 +96,7 @@ interface ParsedMoney {
 }
 
 interface PreparedLedger {
+  readonly openingDate: string;
   readonly snapshot: ProtocolSnapshot;
   readonly categoryById: Map<string, ProtocolSnapshot['categories'][number]>;
   readonly deletedCategoryIds: ReadonlySet<string>;
@@ -647,8 +649,22 @@ function validateLedger(input: ProtocolSnapshot): PreparedLedger {
   }
 
   if (currency === undefined) fail('snapshot contains no monetary values');
+  const openingDate = [
+    snapshot.snapshotDate.slice(0, 10),
+    ...snapshot.budgets.map((budget) => `${budget.month}-01`),
+    ...snapshot.transactions.map((transaction) => transaction.date),
+  ].sort()[0]!;
+  const parsedOpeningDate = new Date(`${openingDate}T00:00:00Z`);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(openingDate) ||
+    Number.isNaN(parsedOpeningDate.getTime()) ||
+    parsedOpeningDate.toISOString().slice(0, 10) !== openingDate
+  ) {
+    fail('invalid opening balance date');
+  }
   return {
     snapshot,
+    openingDate,
     categoryById: activeCategoryById,
     deletedCategoryIds,
     duplicateImportedIds,
@@ -808,6 +824,7 @@ function transactionPayload(
 
 async function populatePrepared(ledger: PreparedLedger): Promise<SeededEntityIds> {
   const snapshot = ledger.snapshot;
+  const openingDate = ledger.openingDate;
   const accountIds: Record<string, string> = {};
   const categoryGroupIds: Record<string, string> = {};
   const categoryIds: Record<string, string> = {};
@@ -840,6 +857,32 @@ async function populatePrepared(ledger: PreparedLedger): Promise<SeededEntityIds
       (row) => row.name === account.name,
       `account ${JSON.stringify(account.id)}`,
     );
+    if (ledger.initialBalanceByAccountId.get(account.id) !== 0) {
+      const actualId = accountIds[account.id]!;
+      const rows = (await actualApi.getTransactions(actualId)).map((row) => row as ActualRow);
+      const opening = rows[0];
+      if (
+        rows.length !== 1 || !opening || !rowId(opening) ||
+        opening.account !== actualId || opening.starting_balance_flag !== true ||
+        opening.cleared !== true || typeof opening.date !== 'string' ||
+        opening.amount !== ledger.initialBalanceByAccountId.get(account.id)
+      ) {
+        fail(`Actual did not return the expected opening balance for ${JSON.stringify(account.id)}`);
+      }
+      // Extend historical fixtures without moving a current opening balance into the future.
+      const date = opening.date < openingDate ? opening.date : openingDate;
+      await actualApi.batchBudgetUpdates(async () => {
+        await actualApi.updateTransaction(rowId(opening)!, { ...opening, date });
+      });
+      const restored = (await actualApi.getTransactions(actualId)).map((row) => row as ActualRow);
+      if (
+        restored.length !== 1 || restored[0]?.id !== opening.id ||
+        restored[0]?.date !== date || restored[0]?.amount !== opening.amount ||
+        restored[0]?.cleared !== true || restored[0]?.starting_balance_flag !== true
+      ) {
+        fail(`Actual opening balance date read-back mismatch for ${JSON.stringify(account.id)}`);
+      }
+    }
   }
 
   for (const category of ledger.categoryById.values()) {

@@ -1172,7 +1172,7 @@ function buildPendingDebit(context: BuildContext, uncategorized: boolean): Mutab
   addTransaction(scenario, {
     id: uncategorized ? 'tx-uncategorized-debit' : 'tx-pending-debit',
     accountId: 'acct-checking',
-    date: context.date(-1),
+    date: context.date(),
     payeeId: 'pay-market',
     payeeName: 'Market Basket',
     categoryId: uncategorized ? null : 'cat-groceries',
