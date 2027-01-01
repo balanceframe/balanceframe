@@ -1189,17 +1189,33 @@ fn test_income_reliability_exact_typical_amounts() {
     for (amounts, expected) in [
         (vec![i64::MAX, i64::MAX], i64::MAX),
         (vec![9_007_199_254_740_993], 9_007_199_254_740_993),
-        (vec![9_007_199_254_740_993, 9_007_199_254_740_994], 9_007_199_254_740_994),
+        (
+            vec![9_007_199_254_740_993, 9_007_199_254_740_994],
+            9_007_199_254_740_994,
+        ),
         (vec![1, 2], 2),
         (vec![1, 1, 2], 1),
     ] {
-        let transactions: Vec<_> = amounts.iter().enumerate().map(|(i, amount)| {
-            make_transaction(&format!("tx{i}"), *amount, Some("income"), Some("Employer"), "2026-01-01")
-        }).collect();
+        let transactions: Vec<_> = amounts
+            .iter()
+            .enumerate()
+            .map(|(i, amount)| {
+                make_transaction(
+                    &format!("tx{i}"),
+                    *amount,
+                    Some("income"),
+                    Some("Employer"),
+                    "2026-01-01",
+                )
+            })
+            .collect();
         let report = compute_income_reliability(&transactions, &[], &categories);
         assert_eq!(report.availability, AnalysisAvailability::Available);
         assert_eq!(report.sources.len(), 1);
-        assert_eq!(report.sources[0].typical_monthly, Money::new(expected, "USD"));
+        assert_eq!(
+            report.sources[0].typical_monthly,
+            Money::new(expected, "USD")
+        );
         assert_eq!(report.total_monthly, Some(Money::new(expected, "USD")));
         assert_eq!(report.sources[0].payment_count as usize, amounts.len());
     }
@@ -1242,7 +1258,10 @@ fn test_income_reliability_mixed_accepted_currencies_are_unknown() {
         let report = compute_income_reliability(&[usd], &[eur_schedule.clone()], &categories);
         assert_eq!(report.availability, AnalysisAvailability::Unknown);
         let usd_schedule = make_schedule("Employer", 100, "monthly", "2026-02-01", None);
-        for schedules in [[usd_schedule.clone(), eur_schedule.clone()], [eur_schedule, usd_schedule]] {
+        for schedules in [
+            [usd_schedule.clone(), eur_schedule.clone()],
+            [eur_schedule, usd_schedule],
+        ] {
             let report = compute_income_reliability(&[], &schedules, &categories);
             assert_eq!(report.availability, AnalysisAvailability::Unknown);
             assert_eq!(report.overall_score, None);
@@ -1253,14 +1272,21 @@ fn test_income_reliability_mixed_accepted_currencies_are_unknown() {
 #[test]
 fn test_income_reliability_ignored_money_does_not_change_currency() {
     let categories = [make_category("income", "Income", true)];
-    let mut ignored = make_transaction("ignored", -100, Some("income"), Some("Other"), "2026-01-01");
+    let mut ignored =
+        make_transaction("ignored", -100, Some("income"), Some("Other"), "2026-01-01");
     ignored.amount = Money::new(-100, "EUR");
     let mut outside = ignored.clone();
     outside.amount = Money::new(100, "EUR");
     outside.category_id = Some("expense".into());
     let mut schedule = make_schedule("Other", -100, "monthly", "2026-02-01", None);
     schedule.amount = Money::new(-100, "EUR");
-    let income = make_transaction("income", 123, Some("income"), Some("Employer"), "2026-01-01");
+    let income = make_transaction(
+        "income",
+        123,
+        Some("income"),
+        Some("Employer"),
+        "2026-01-01",
+    );
     let report = compute_income_reliability(&[income, ignored, outside], &[schedule], &categories);
     assert_eq!(report.availability, AnalysisAvailability::Available);
     assert_eq!(report.total_monthly, Some(Money::new(123, "USD")));
@@ -1270,7 +1296,13 @@ fn test_income_reliability_ignored_money_does_not_change_currency() {
 #[test]
 fn test_income_reliability_preserves_supported_foreign_currency() {
     let categories = [make_category("income", "Income", true)];
-    let mut income = make_transaction("income", 123, Some("income"), Some("Employer"), "2026-01-01");
+    let mut income = make_transaction(
+        "income",
+        123,
+        Some("income"),
+        Some("Employer"),
+        "2026-01-01",
+    );
     income.amount = Money::new(123, "EUR");
     let mut zero = income.clone();
     zero.amount = Money::new(0, "USD");
@@ -1295,6 +1327,9 @@ fn test_income_reliability_representable_aggregate_boundary() {
     let report = compute_income_reliability(&transactions, &[], &categories);
     assert_eq!(report.availability, AnalysisAvailability::Available);
     assert_eq!(report.total_monthly, Some(Money::new(i64::MAX, "USD")));
-    assert_eq!(report.sources[0].typical_monthly, Money::new(i64::MAX - 1, "USD"));
+    assert_eq!(
+        report.sources[0].typical_monthly,
+        Money::new(i64::MAX - 1, "USD")
+    );
     assert_eq!(report.sources[1].typical_monthly, Money::new(1, "USD"));
 }

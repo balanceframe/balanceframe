@@ -7,8 +7,7 @@ fn snapshot() -> ProtocolSnapshot {
         "../../../protocol/fixtures/representative.json"
     ))
     .unwrap();
-    let mut snapshot: ProtocolSnapshot =
-        serde_json::from_value(fixture).unwrap();
+    let mut snapshot: ProtocolSnapshot = serde_json::from_value(fixture).unwrap();
     snapshot.categories.truncate(1);
     snapshot.categories[0].is_income = true;
     snapshot.categories[0].deleted = false;
@@ -30,7 +29,10 @@ fn income_snapshot_preserves_exact_money_in_serialized_report() {
         assert_eq!(report.availability, AnalysisAvailability::Available);
         let json = serde_json::to_value(report).unwrap();
         assert_eq!(json["totalMonthly"]["minorUnits"], amount.to_string());
-        assert_eq!(json["sources"][0]["typicalMonthly"]["minorUnits"], amount.to_string());
+        assert_eq!(
+            json["sources"][0]["typicalMonthly"]["minorUnits"],
+            amount.to_string()
+        );
         assert_eq!(json["sources"][0]["paymentCount"], 2);
     }
 }
