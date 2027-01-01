@@ -138,4 +138,13 @@ describe.each(workflows)('Nix cache contract for $filename', ({ source, expected
       expect(restorePrefix).toMatch(/^(["']?)nix-v2-\$\{\{\s*runner\.os\s*\}\}-\1$/);
     }
   });
+
+  it('skips optional cache restore and save on Linux without excluding other runner OSes', () => {
+    const steps = cacheActionSteps(source);
+    expect(steps).toHaveLength(expectedCacheSteps);
+
+    for (const step of steps) {
+      expect(step).toMatch(/^\s+if: runner\.os != 'Linux'\s*$/m);
+    }
+  });
 });

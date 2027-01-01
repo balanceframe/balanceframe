@@ -24,6 +24,9 @@ jobs:
         uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
 
       - name: Enable Nix binary cache
+        # shortcut: Linux's 9/10-column ValidPaths merge is incompatible; re-enable
+        # after a schema-aware upstream fix passes a warm restore.
+        if: runner.os != 'Linux'
         uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
         with:
           primary-key: nix-v2-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
@@ -76,6 +79,9 @@ jobs:
         uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
 
       - name: Enable Nix binary cache
+        # shortcut: Linux's 9/10-column ValidPaths merge is incompatible; re-enable
+        # after a schema-aware upstream fix passes a warm restore.
+        if: runner.os != 'Linux'
         uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
         with:
           primary-key: nix-v2-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
