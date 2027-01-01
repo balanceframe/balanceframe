@@ -9,7 +9,12 @@ fn impossible_download_dates_are_stale_without_affecting_valid_bank_dates() {
         ("1900-02-29", "1900-03-01"),
         ("2100-02-29", "2100-03-01"),
     ] {
-        let report = DataFreshness::compute(Some(invalid.into()), Some(reference.into()), false, reference);
+        let report = DataFreshness::compute(
+            Some(invalid.into()),
+            Some(reference.into()),
+            false,
+            reference,
+        );
         assert!(report.is_stale, "invalid download {invalid}");
         assert_eq!(report.staleness_days, u32::MAX);
         assert!(!report.bank_sync_stale);
@@ -26,7 +31,12 @@ fn impossible_bank_dates_are_stale_without_affecting_valid_downloads() {
         ("2026-04-31T12:00:00Z", "2026-05-01"),
         ("1900-02-29", "1900-03-01"),
     ] {
-        let report = DataFreshness::compute(Some(reference.into()), Some(invalid.into()), true, reference);
+        let report = DataFreshness::compute(
+            Some(reference.into()),
+            Some(invalid.into()),
+            true,
+            reference,
+        );
         assert!(!report.is_stale);
         assert_eq!(report.staleness_days, 0);
         assert!(report.bank_sync_stale, "invalid bank date {invalid}");
@@ -38,7 +48,12 @@ fn impossible_bank_dates_are_stale_without_affecting_valid_downloads() {
 
 #[test]
 fn impossible_reference_date_cannot_make_source_dates_fresh() {
-    let report = DataFreshness::compute(Some("2026-02-28".into()), Some("2026-02-28".into()), true, "2026-02-30");
+    let report = DataFreshness::compute(
+        Some("2026-02-28".into()),
+        Some("2026-02-28".into()),
+        true,
+        "2026-02-30",
+    );
     assert!(report.is_stale);
     assert!(report.bank_sync_stale);
     assert_eq!(report.staleness_days, u32::MAX);
@@ -55,7 +70,12 @@ fn valid_leap_days_and_century_boundaries_keep_calendar_age() {
         ("2100-02-28", "2100-03-01", 1),
         ("0000-02-29", "0000-03-01", 1),
     ] {
-        let report = DataFreshness::compute(Some(download.into()), Some(download.into()), true, reference);
+        let report = DataFreshness::compute(
+            Some(download.into()),
+            Some(download.into()),
+            true,
+            reference,
+        );
         assert_eq!(report.staleness_days, age);
         assert_eq!(report.bank_staleness_days, age);
         assert!(!report.is_stale);
@@ -69,21 +89,42 @@ fn threshold_datetime_and_future_clamp_semantics_are_unchanged() {
         ("2026-04-01", "2026-03-25", 90, 7, false, false),
         ("2026-04-02", "2026-03-25", 91, 8, true, true),
     ] {
-        let report = DataFreshness::compute(Some("2026-01-01".into()), Some(bank.into()), true, reference);
+        let report = DataFreshness::compute(
+            Some("2026-01-01".into()),
+            Some(bank.into()),
+            true,
+            reference,
+        );
         assert_eq!(report.staleness_days, days);
         assert_eq!(report.bank_staleness_days, bank_days);
         assert_eq!(report.is_stale, stale);
         assert_eq!(report.bank_sync_stale, bank_stale);
     }
-    let report = DataFreshness::compute(Some("2026-03-01T23:00:00-12:00".into()), Some("2026-03-03T00:00:00Z".into()), true, "2026-03-02T01:00:00+14:00");
+    let report = DataFreshness::compute(
+        Some("2026-03-01T23:00:00-12:00".into()),
+        Some("2026-03-03T00:00:00Z".into()),
+        true,
+        "2026-03-02T01:00:00+14:00",
+    );
     assert_eq!(report.staleness_days, 1);
     assert_eq!(report.bank_staleness_days, 0);
 }
 
 #[test]
 fn malformed_dates_remain_stale_without_panicking() {
-    for invalid in ["", "not-a-date", "2026-0", "２０２６-０２-２８", "💰2026-01"] {
-        let report = DataFreshness::compute(Some(invalid.into()), Some(invalid.into()), true, "2026-03-01");
+    for invalid in [
+        "",
+        "not-a-date",
+        "2026-0",
+        "２０２６-０２-２８",
+        "💰2026-01",
+    ] {
+        let report = DataFreshness::compute(
+            Some(invalid.into()),
+            Some(invalid.into()),
+            true,
+            "2026-03-01",
+        );
         assert!(report.is_stale);
         assert!(report.bank_sync_stale);
     }
